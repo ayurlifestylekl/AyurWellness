@@ -15,6 +15,7 @@ import type { Gender, StaffColorTag } from '@/types/booking'
 import type { Vaidya } from '@/lib/staff/therapist-format'
 import ConsoleRescheduleDialog from './ConsoleRescheduleDialog'
 import ServicePicker from './ServicePicker'
+import { repeatDates, REPEAT_LABELS, MAX_REPEATS, type RepeatKind } from '@/lib/staff/repeat'
 import { bookableById, type ServiceOption } from '@/lib/staff/services'
 
 /** Client-requested manual palette for front desk's own slot bookkeeping. */
@@ -73,6 +74,8 @@ interface Props {
   editable?: boolean
   /** Therapies staff pick when booking from a slot (name, duration, price by category). */
   services?: ServiceOption[]
+  /** Search saved patients (shows phone numbers) and delete bookings. Off for a doctor-only login. */
+  frontDeskTools?: boolean
 }
 
 /**
@@ -102,7 +105,7 @@ export function apptClasses(a: GridAppt): string {
 const SLOTS: number[] = []
 for (let m = OPEN; m < CLOSE; m += ROW) SLOTS.push(m)
 
-export default function ScheduleGrid({ basePath, detailBase, date, therapists, appts, unassigned, blocks, vaidyas = [], editable = false, services = [] }: Props) {
+export default function ScheduleGrid({ basePath, detailBase, date, therapists, appts, unassigned, blocks, vaidyas = [], editable = false, services = [], frontDeskTools = true }: Props) {
   const router = useRouter()
   const go = (d: string) => router.push(`${basePath}?date=${d}`)
 
@@ -157,6 +160,13 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
   const [bookRemark, setBookRemark] = useState('')
   const [bookPartySize, setBookPartySize] = useState(1)
   const [bookExtraGuests, setBookExtraGuests] = useState<ExtraGuest[]>([])
+  // Staff leave: tap a therapist's name in the header.
+  const [leaveFor, setLeaveFor] = useState<{ code: string; name: string } | null>(null)
+  const [leaveFrom, setLeaveFrom] = useState(date)
+  const [leaveTo, setLeaveTo] = useState(date)
+  const [leaveReason, setLeaveReason] = useState('Leave')
+  const [bookRepeat, setBookRepeat] = useState<RepeatKind>('none')
+  const [bookRepeatTotal, setBookRepeatTotal] = useState(4)
 
   // Reschedule dialog.
   const [rescheduleAppt, setRescheduleAppt] = useState<GridAppt | null>(null)
@@ -191,6 +201,8 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
     const mm = String(min % 60).padStart(2, '0')
     return new Date(`${date}T${hh}:${mm}:00+08:00`).toISOString()
   }
+  const isoOn = (ymd: string, min: number) => new Date(`${ymd}T${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}:00+08:00`).toISOString()
+  const dayLabel = (ymd: string) => fmtMY(`${ymd}T12:00:00+08:00`, { day: 'numeric', month: 'short' })
   const minLabel = (min: number) =>
     fmtMY(`${date}T${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}:00+08:00`, { hour: 'numeric', minute: '2-digit', hour12: true })
 
@@ -228,6 +240,25 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
     })
   }
 
+  const saveLeave = () => {
+    if (!leaveFor) return
+    if (!leaveFrom || !leaveTo || leaveTo < leaveFrom) { setErr('Choose the first and last day of the leave.'); return }
+    setErr(null)
+    start(async () => {
+      const res = await createBlock({
+        therapistCode: leaveFor.code,
+        startAt: `${leaveFrom}T00:00:00+08:00`,
+        endAt: `${leaveTo}T23:59:00+08:00`,
+        allDay: true,
+        recurrence: 'none',
+        untilDate: null,
+        reason: leaveReason.trim() || 'Leave',
+      })
+      if ('error' in res) setErr(res.error)
+      else { setLeaveFor(null); router.refresh() }
+    })
+  }
+
   const removeBlock = () => {
     if (!blockSel?.id) return
     if (!confirm('Remove this block?')) return
@@ -262,6 +293,27 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
     setBookRemark('')
     setBookPartySize(1)
     setBookExtraGuests([])
+    setBookRepeat('none')
+    setBookRepeatTotal(4)
+  }
+
+  /**
+   * Make the booking on its date and, when repeating, on each repeat date. A date
+   * that clashes is skipped and reported; if the very first one fails nothing is booked.
+   */
+  const bookRepeated = async (make: (startAt: string) => Promise<{ ok: true } | { error: string }>) => {
+    const dates = repeatDates(date, bookRepeat, bookRepeatTotal)
+    const startMin = bookDraft!.startMin
+    const first = await make(isoOn(dates[0], startMin))
+    if ('error' in first) return { firstError: first.error, note: null as string | null }
+    const failed: string[] = []
+    for (const d of dates.slice(1)) {
+      const r = await make(isoOn(d, startMin))
+      if ('error' in r) failed.push(`${dayLabel(d)}: ${r.error}`)
+    }
+    const booked = dates.length - failed.length
+    const note = dates.length > 1 ? `Booked ${booked} of ${dates.length} visits.${failed.length ? `\n\nCould not book:\n${failed.join('\n')}` : ''}` : null
+    return { firstError: null as string | null, note }
   }
 
   const addBooking = () => {
@@ -270,16 +322,18 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
     setErr(null)
     start(async () => {
       if (vaidyaCodes.has(bookDraft.code)) {
-        const res = await createConsultationFromGrid({
-          vaidyaCode: bookDraft.code,
-          startAt: isoAt(bookDraft.startMin),
-          patientName: bookName.trim(),
-          patientPhone: bookPhone.trim() || null,
-          patientEmail: bookEmail.trim() || null,
-          reason: bookRemark.trim() || null,
-        })
-        if ('error' in res) setErr(res.error)
-        else { resetBookDraft(); router.refresh() }
+        const outcome = await bookRepeated((startAt) =>
+          createConsultationFromGrid({
+            vaidyaCode: bookDraft.code,
+            startAt,
+            patientName: bookName.trim(),
+            patientPhone: bookPhone.trim() || null,
+            patientEmail: bookEmail.trim() || null,
+            reason: bookRemark.trim() || null,
+          }),
+        )
+        if (outcome.firstError) setErr(outcome.firstError)
+        else { if (outcome.note) alert(outcome.note); resetBookDraft(); router.refresh() }
         return
       }
       if (!bookGender) { setErr('Select a gender.'); return }
@@ -327,21 +381,23 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
       }
       const svc = svcById.get(bookServiceId) ?? null
       const selectedDuration = svc ? svc.durationMins : bookDuration ? Number(bookDuration) : 60
-      const res = await createBookingFromGrid({
-        therapistCode: bookDraft.code,
-        startAt: isoAt(bookDraft.startMin),
-        patientName: bookName.trim(),
-        patientGender: bookGender,
-        patientPhone: bookPhone.trim() || null,
-        patientEmail: bookEmail.trim() || null,
-        treatmentId: svc && bookableById(svc, false) ? svc.id : null,
-        durationMins: selectedDuration,
-        treatmentName: svc ? svc.title : genericLabel(bookDuration),
-        remark: bookRemark.trim() || null,
-        extras: svc ? extrasFor(svc.key).filter((e) => bookExtras.includes(e.code)).map((e) => e.code) : [],
-      })
-      if ('error' in res) setErr(res.error)
-      else { resetBookDraft(); router.refresh() }
+      const outcome = await bookRepeated((startAt) =>
+        createBookingFromGrid({
+          therapistCode: bookDraft.code,
+          startAt,
+          patientName: bookName.trim(),
+          patientGender: bookGender,
+          patientPhone: bookPhone.trim() || null,
+          patientEmail: bookEmail.trim() || null,
+          treatmentId: svc && bookableById(svc, false) ? svc.id : null,
+          durationMins: selectedDuration,
+          treatmentName: svc ? svc.title : genericLabel(bookDuration),
+          remark: bookRemark.trim() || null,
+          extras: svc ? extrasFor(svc.key).filter((e) => bookExtras.includes(e.code)).map((e) => e.code) : [],
+        }),
+      )
+      if (outcome.firstError) setErr(outcome.firstError)
+      else { if (outcome.note) alert(outcome.note); resetBookDraft(); router.refresh() }
     })
   }
 
@@ -442,14 +498,14 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
                 </button>
               </div>
               <div className="mb-3">
-                <ClientLookup
+                {frontDeskTools && <ClientLookup
                   onPick={(c) => {
                     setBookName(c.name)
                     setBookPhone(c.phone ?? '')
                     setBookEmail(c.email ?? '')
                     if (c.gender) setBookGender(c.gender)
                   }}
-                />
+                />}
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Patient name" required>
@@ -571,6 +627,23 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
                 </div>
               )}
 
+              {bookPartySize === 1 && (
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <Field label="Repeat">
+                    <select value={bookRepeat} onChange={(e) => setBookRepeat(e.target.value as RepeatKind)} className={bookInput}>
+                      {(Object.keys(REPEAT_LABELS) as RepeatKind[]).map((k) => <option key={k} value={k}>{REPEAT_LABELS[k]}</option>)}
+                    </select>
+                  </Field>
+                  {bookRepeat !== 'none' && (
+                    <Field label="Visits in all">
+                      <select value={bookRepeatTotal} onChange={(e) => setBookRepeatTotal(Number(e.target.value))} className={bookInput}>
+                        {Array.from({ length: MAX_REPEATS - 1 }, (_, i) => i + 2).map((n) => <option key={n} value={n}>{n} visits</option>)}
+                      </select>
+                    </Field>
+                  )}
+                </div>
+              )}
+
               {err && <p className="mt-3 rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 font-body text-[12px] text-red-700">{err}</p>}
               <button onClick={addBooking} disabled={pending} className="mt-3 rounded-xl bg-accent px-5 py-2 font-heading text-[11px] font-bold uppercase tracking-[0.14em] text-white hover:bg-accent/90 disabled:opacity-60">
                 {pending ? 'Booking…' : 'Confirm booking'}
@@ -636,6 +709,19 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
               </button>
             </div>
           ) : null}
+          {leaveFor && (
+            <div className="flex flex-wrap items-end gap-2 rounded-xl border border-accent/40 bg-cream/60 p-3">
+              <span className="w-full font-heading text-[11px] font-bold uppercase tracking-[0.12em] text-primary">Leave for {leaveFor.name}</span>
+              <label className="block"><span className="mb-1 block font-heading text-[10px] font-semibold uppercase tracking-[0.14em] text-dark/55">First day</span>
+                <input type="date" value={leaveFrom} onChange={(e) => { setLeaveFrom(e.target.value); if (leaveTo < e.target.value) setLeaveTo(e.target.value) }} className={bookInput} /></label>
+              <label className="block"><span className="mb-1 block font-heading text-[10px] font-semibold uppercase tracking-[0.14em] text-dark/55">Last day</span>
+                <input type="date" value={leaveTo} min={leaveFrom} onChange={(e) => setLeaveTo(e.target.value)} className={bookInput} /></label>
+              <label className="block min-w-[140px] flex-1"><span className="mb-1 block font-heading text-[10px] font-semibold uppercase tracking-[0.14em] text-dark/55">Reason</span>
+                <input value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} className={bookInput} /></label>
+              <button onClick={saveLeave} disabled={pending} className="rounded-lg bg-accent px-4 py-2 font-heading text-[10.5px] font-bold uppercase tracking-[0.14em] text-white hover:bg-accent/90 disabled:opacity-60">{pending ? 'Saving…' : 'Save leave'}</button>
+              <button onClick={() => { setLeaveFor(null); setErr(null) }} className="rounded-lg border border-accent/30 p-2 text-dark/50 hover:text-primary" aria-label="Close"><X className="h-4 w-4" /></button>
+            </div>
+          )}
           {err && !(mode === 'book' && bookDraft) && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-1.5 font-body text-[12px] text-red-700">{err}</p>}
         </div>
       )}
@@ -664,7 +750,16 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
               }`}
             >
               {col.code === null && <span aria-hidden className="mr-1.5 inline-block h-2 w-2 flex-none animate-pulse rounded-full bg-red-500" />}
-              {col.name}
+              {editable && col.code ? (
+                <button
+                  type="button"
+                  title={`Add leave for ${col.name}`}
+                  onClick={() => { setLeaveFor({ code: col.code as string, name: col.name }); setLeaveFrom(date); setLeaveTo(date); setLeaveReason('Leave'); setErr(null) }}
+                  className="underline decoration-dotted underline-offset-4 hover:text-accent"
+                >
+                  {col.name}
+                </button>
+              ) : col.name}
             </div>
           ))}
         </div>
@@ -875,6 +970,8 @@ export default function ScheduleGrid({ basePath, detailBase, date, therapists, a
           appt={rescheduleAppt}
           date={date}
           therapists={therapists}
+          services={services}
+          canDelete={frontDeskTools}
           onClose={() => setRescheduleAppt(null)}
           onSuccess={() => { setRescheduleAppt(null); router.refresh() }}
         />

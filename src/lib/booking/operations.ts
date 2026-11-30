@@ -36,18 +36,28 @@ export function getOperationalTransitionOffer(input: OperationalTransitionInput)
  * `status → destination transition → offer` mapping so staff detail and
  * Today-board quick actions can't drift out of sync with each other.
  */
+/**
+ * A booking the front desk made on the schedule (status "scheduled") that
+ * already has its therapist (or is a consultation) needs no approval: it is
+ * checked in like a confirmed one. Website requests and unassigned bookings
+ * still go through Approve & assign.
+ */
+export function isReadyToRun(input: { status: BookingStatus; bookingKind: BookingKind; assignedTherapistCode: string | null }): boolean {
+  return input.status === 'scheduled' && (input.bookingKind === 'consultation' || !!input.assignedTherapistCode)
+}
+
 export function getOperationalActionState(input: {
   bookingKind: BookingKind
   assignedTherapistCode: string | null
   status: BookingStatus
 }): { blocked: boolean; message: string | null } {
-  if (input.status !== 'confirmed' && input.status !== 'checked_in') {
+  if (input.status !== 'confirmed' && input.status !== 'scheduled' && input.status !== 'checked_in') {
     return { blocked: false, message: null }
   }
   const offer = getOperationalTransitionOffer({
     bookingKind: input.bookingKind,
     assignedTherapistCode: input.assignedTherapistCode,
-    to: input.status === 'confirmed' ? 'checked_in' : 'in_progress',
+    to: input.status === 'checked_in' ? 'in_progress' : 'checked_in',
   })
   if (offer.offered) return { blocked: false, message: null }
   return { blocked: true, message: offer.message }

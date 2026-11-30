@@ -40,7 +40,7 @@ export default async function DoctorOverviewPage() {
       <div className="mb-7 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard label="Today's patients" value={today.length} href="/doctor/schedule" hint="Booked for today" />
         <StatCard label="New requests" value={pending.length} href="/doctor/requests" tone={pending.length > 0 ? 'alert' : 'default'} hint="Awaiting approval" />
-        <StatCard label="To clear" value={toClear.length} href="/doctor/consultations" tone={toClear.length > 0 ? 'alert' : 'default'} hint="Consultations" />
+        <StatCard label="To clear" value={toClear.length} href="/doctor/schedule" tone={toClear.length > 0 ? 'alert' : 'default'} hint="Consultations" />
         <StatCard label="Total patients" value={patients.length} href="/doctor/patients" hint="Have booked before" />
       </div>
 
@@ -71,7 +71,7 @@ export default async function DoctorOverviewPage() {
           <h2 className="mb-2 font-heading text-[12px] font-bold uppercase tracking-[0.14em] text-accent">Needs your attention</h2>
           <div className="space-y-2">
             <AttentionRow href="/doctor/requests" label="Requests awaiting approval" count={pending.length} />
-            <AttentionRow href="/doctor/consultations" label="Consultations to clear" count={toClear.length} />
+            <AttentionRow href="/doctor/schedule" label="Consultations to clear" count={toClear.length} />
             {pending.length === 0 && toClear.length === 0 && (
               <p className="rounded-xl border border-green-200 bg-green-50/60 px-4 py-3 font-body text-[13.5px] text-green-800">All caught up — nothing waiting. 🎉</p>
             )}

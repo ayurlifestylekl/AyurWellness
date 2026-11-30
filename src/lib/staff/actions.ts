@@ -19,6 +19,7 @@ import { mytDayKey } from '@/lib/datetime'
 import type { Gender } from '@/types/booking'
 import { therapistByCode, vaidyaByCode, VAIDYA_BLOCK_CODE } from './therapists'
 import { requireStaff } from './guard'
+import { profileIdentity } from './patients'
 
 type Ok = { ok: true }
 type Err = { error: string }
@@ -650,7 +651,7 @@ export async function createBookingFromGrid(input: {
   /** Add-on codes (e.g. "hair_wash"); only those offered with the treatment are kept. */
   extras?: string[]
 }): Promise<Ok | Err> {
-  const { userId, db } = await requireStaff(['admin', 'front_desk'])
+  const { userId, db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (!input.patientName?.trim()) return { error: 'Enter the patient name.' }
   if (!input.therapistCode) return { error: 'Choose a therapist.' }
 
@@ -713,6 +714,9 @@ export async function createBookingFromGrid(input: {
   const vipProblem = await vipRoomProblem(db, [{ startISO: input.startAt, durationMins, extras }])
   if (vipProblem) return { error: vipProblem }
 
+  // A returning patient is booked under the name on their saved profile, so every screen and bill agrees.
+  const displayName = (await profileIdentity(db, { phone: input.patientPhone, name: input.patientName }))?.name ?? input.patientName.trim()
+
   const { error } = await db.from('appointments').insert({
     customer_id: null,
     is_guest: true,
@@ -729,7 +733,7 @@ export async function createBookingFromGrid(input: {
     requested_datetime: input.startAt,
     requested_datetime_alt: null,
     appointment_date_time: input.startAt,
-    patient_name: input.patientName.trim(),
+    patient_name: displayName,
     patient_phone: input.patientPhone?.trim() || null,
     patient_email: input.patientEmail?.trim() || null,
     patient_gender: input.patientGender,
@@ -759,7 +763,7 @@ export async function createConsultationFromGrid(input: {
   patientEmail?: string | null
   reason?: string | null
 }): Promise<Ok | Err> {
-  const { userId, db } = await requireStaff(['admin', 'front_desk'])
+  const { userId, db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (!input.patientName?.trim()) return { error: 'Enter the patient name.' }
   if (!input.vaidyaCode) return { error: 'Choose a Vaidya.' }
 
@@ -789,6 +793,8 @@ export async function createConsultationFromGrid(input: {
     return { error: `${vaidya.name} is blocked at that time.` }
   }
 
+  const displayName = (await profileIdentity(db, { phone: input.patientPhone, name: input.patientName }))?.name ?? input.patientName.trim()
+
   const { error } = await db.from('appointments').insert({
     customer_id: null,
     is_guest: true,
@@ -801,7 +807,7 @@ export async function createConsultationFromGrid(input: {
     requested_datetime: input.startAt,
     requested_datetime_alt: null,
     appointment_date_time: input.startAt,
-    patient_name: input.patientName.trim(),
+    patient_name: displayName,
     patient_phone: input.patientPhone?.trim() || null,
     patient_email: input.patientEmail?.trim() || null,
     patient_gender: null,
@@ -846,15 +852,17 @@ export async function rescheduleFromGrid(input: {
   newTherapistCode?: string | null
   newPatientName?: string | null
   newDurationMins?: number | null
+  /** Change the treatment too (the full list, as when booking). */
+  newTreatmentId?: string | null
   room?: string | null
 }): Promise<Ok | Err> {
-  const { db } = await requireStaff(['admin', 'front_desk'])
+  const { db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (!input.appointmentId) return { error: 'Missing appointment.' }
   if (!input.newStartAt) return { error: 'Choose a new time.' }
 
   const { data: appt, error: apptErr } = await db
     .from('appointments')
-    .select('id, status, booking_kind, assigned_therapist_code, patient_gender, gender_requirement, duration_mins, group_id, patient_name, patient_email, treatment_name')
+    .select('id, status, booking_kind, assigned_therapist_code, patient_gender, gender_requirement, duration_mins, group_id, patient_name, patient_email, treatment_name, payment_status')
     .eq('id', input.appointmentId)
     .maybeSingle()
   if (apptErr) return { error: apptErr.message }
@@ -865,8 +873,18 @@ export async function rescheduleFromGrid(input: {
 
   const isGroup = !!appt.group_id
   const isConsultation = appt.booking_kind === 'consultation'
-  const durationMins = isConsultation ? CONSULTATION_MINS : (input.newDurationMins ?? appt.duration_mins ?? 60)
+  let durationMins = isConsultation ? CONSULTATION_MINS : (input.newDurationMins ?? appt.duration_mins ?? 60)
   const dateYMD = mytDayKey(input.newStartAt)
+
+  // A different treatment takes its own name, length and price.
+  let newTreatment: { id: string; title: string; category_id: string | null; price_rm: number | null } | null = null
+  if (input.newTreatmentId && !isConsultation) {
+    const { data: t } = await db.from('treatments').select('id, title, price_rm, category_id, duration, booking_type').eq('id', input.newTreatmentId).maybeSingle()
+    if (!t) return { error: 'Treatment not found.' }
+    if (t.booking_type === 'enquiry') return { error: 'This therapy is enquiry-only.' }
+    newTreatment = { id: t.id, title: t.title, category_id: t.category_id ?? null, price_rm: t.price_rm ?? null }
+    durationMins = parseDurationMins(t.duration)
+  }
 
   const therapistCode = (input.newTherapistCode?.trim() || appt.assigned_therapist_code || '')
   if (isConsultation) {
@@ -929,7 +947,14 @@ export async function rescheduleFromGrid(input: {
   if (input.newPatientName?.trim()) {
     patch.patient_name = input.newPatientName.trim()
   }
-  if (!isConsultation && input.newDurationMins) {
+  if (newTreatment) {
+    patch.treatment_id = newTreatment.id
+    patch.treatment_category_id = newTreatment.category_id
+    patch.treatment_name = newTreatment.title
+    patch.duration_mins = durationMins
+    // A paid booking keeps what was paid; the difference is settled at the counter.
+    if (newTreatment.price_rm != null && (appt.payment_status ?? 'unpaid') === 'unpaid') patch.payable_amount_rm = newTreatment.price_rm
+  } else if (!isConsultation && input.newDurationMins) {
     patch.duration_mins = durationMins
   }
   if (!isConsultation && input.newTherapistCode) {
@@ -970,6 +995,35 @@ export async function rescheduleFromGrid(input: {
         .catch((e) => console.error('[staff/actions] reschedule notify failed:', e))
     }
   }
+  return { ok: true }
+}
+
+/**
+ * The doctor marks a consultation as done: it moves to Completed from any
+ * point of the visit (confirmed, checked in, in progress), so the day's lists
+ * and the patient's history show it finished. Doctors, admin and front desk.
+ */
+export async function completeConsultation(id: string): Promise<Ok | Err> {
+  const { db } = await requireStaff(['admin', 'doctor', 'front_desk'])
+  const { data: a } = await db.from('appointments').select('status, booking_kind, checked_in_at').eq('id', id).maybeSingle()
+  if (!a) return { error: 'Consultation not found.' }
+  if (a.booking_kind !== 'consultation') return { error: 'Only a consultation can be completed here.' }
+  if (!['scheduled', 'confirmed', 'checked_in', 'in_progress'].includes(a.status)) {
+    return { error: a.status === 'completed' ? 'This consultation is already completed.' : `A ${a.status} consultation can’t be completed.` }
+  }
+  const now = new Date().toISOString()
+  const patch: Record<string, string> = { status: 'completed', completed_at: now }
+  if (!a.checked_in_at) patch.checked_in_at = now
+  const write = (p: Record<string, string>) => db.from('appointments').update(p).eq('id', id).eq('status', a.status).select('id').maybeSingle()
+  let { data: done, error } = await write({ ...patch, started_at: now })
+  // started_at arrives with 20261124_front_desk_day.sql; until then complete without it.
+  if (error && /started_at/.test(error.message)) ({ data: done, error } = await write(patch))
+  if (error) return { error: error.message }
+  if (!done) return { error: 'This consultation changed while you were looking. Refresh and try again.' }
+  revalidatePath('/console')
+  revalidatePath('/doctor')
+  revalidatePath(`/doctor/${id}`)
+  revalidatePath(`/console/${id}`)
   return { ok: true }
 }
 
@@ -1043,7 +1097,7 @@ function shiftDayMYT(ymd: string, days: number): string {
 }
 
 export async function createBlock(input: BlockInput): Promise<Ok | Err> {
-  const { userId, db } = await requireStaff(['admin', 'front_desk'])
+  const { userId, db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (!input.startAt || !input.endAt) return { error: 'Start and end times are required.' }
   if (new Date(input.endAt).getTime() <= new Date(input.startAt).getTime()) {
     return { error: 'End must be after start.' }
@@ -1094,7 +1148,7 @@ export async function createBlock(input: BlockInput): Promise<Ok | Err> {
 }
 
 export async function deleteBlock(id: string): Promise<Ok | Err> {
-  const { db } = await requireStaff(['admin', 'front_desk'])
+  const { db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   const { error } = await db.from('schedule_blocks').delete().eq('id', id)
   if (error) return { error: error.message }
   revalidatePath('/console/blocks')
@@ -1104,7 +1158,7 @@ export async function deleteBlock(id: string): Promise<Ok | Err> {
 
 /** Edit the reason shown on an existing block (from the schedule grid). */
 export async function updateBlockReason(id: string, reason: string): Promise<Ok | Err> {
-  const { db } = await requireStaff(['admin', 'front_desk'])
+  const { db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (!id) return { error: 'Missing block.' }
   const { error } = await db.from('schedule_blocks').update({ reason: reason.trim() || null }).eq('id', id)
   if (error) return { error: error.message }
@@ -1198,7 +1252,7 @@ export async function setAppointmentColorTag(
   appointmentId: string,
   colorTag: StaffColorTag | null,
 ): Promise<Ok | Err> {
-  const { db } = await requireStaff(['admin', 'front_desk'])
+  const { db } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (colorTag !== null && !STAFF_COLOR_TAGS.includes(colorTag)) {
     return { error: 'Invalid colour tag.' }
   }

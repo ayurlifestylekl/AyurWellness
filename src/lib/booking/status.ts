@@ -8,7 +8,8 @@ import type { BookingStatus } from '@/types/booking'
  */
 const ALLOWED: Record<BookingStatus, BookingStatus[]> = {
   pending: ['awaiting_payment', 'confirmed', 'scheduled', 'cancelled'],
-  scheduled: ['awaiting_payment', 'confirmed', 'cancelled'],
+  // A booking made at the centre (therapist and time already chosen) is checked in directly.
+  scheduled: ['awaiting_payment', 'confirmed', 'checked_in', 'no_show', 'cancelled'],
   awaiting_payment: ['confirmed', 'cancelled'],
   confirmed: ['checked_in', 'cancelled', 'no_show', 'rescheduled'],
   checked_in: ['in_progress', 'no_show', 'cancelled'],

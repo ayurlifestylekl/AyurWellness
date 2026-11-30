@@ -1,7 +1,7 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 
-type UserRole = 'admin' | 'customer' | 'sales_agent' | 'doctor' | 'front_desk' | 'product_manager'
+type UserRole = 'admin' | 'customer' | 'sales_agent' | 'doctor' | 'front_desk' | 'front_desk_doctor' | 'product_manager'
 
 function homeForRole(role: UserRole | null | undefined): string {
   switch (role) {
@@ -12,6 +12,7 @@ function homeForRole(role: UserRole | null | undefined): string {
     case 'doctor':
       return '/doctor'
     case 'front_desk':
+    case 'front_desk_doctor':
       return '/console'
     case 'product_manager':
       return '/product-management'
@@ -179,9 +180,9 @@ export async function middleware(request: NextRequest) {
     const wrongRoleForAccount = isAccountRoute && role !== 'customer'
     // /console = admin + front desk; /doctor = doctor + admin.
     const wrongRoleForConsole =
-      isConsoleRoute && role !== 'admin' && role !== 'front_desk'
+      isConsoleRoute && role !== 'admin' && role !== 'front_desk' && role !== 'front_desk_doctor'
     const wrongRoleForDoctor =
-      isDoctorRoute && role !== 'admin' && role !== 'doctor'
+      isDoctorRoute && role !== 'admin' && role !== 'doctor' && role !== 'front_desk_doctor'
     // Product Management: its own account (product_manager), admin can also enter.
     const wrongRoleForProductManagement =
       isProductManagementRoute && role !== 'admin' && role !== 'product_manager'

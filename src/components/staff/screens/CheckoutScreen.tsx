@@ -23,9 +23,14 @@ export default async function CheckoutScreen({ db, base }: { db: ServiceDb; base
         </div>
         {/* The cash drawer (day open / close) stays with the front desk. */}
         {base === '/console' && (
-          <Link href="/console/checkout/day" className="inline-flex h-10 items-center rounded-lg border border-primary/40 px-4 font-heading text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary hover:bg-cream/60">
-            Day open / close
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link href="/console/checkout/day#report" className="inline-flex h-10 items-center rounded-lg bg-primary px-4 font-heading text-[10.5px] font-bold uppercase tracking-[0.12em] text-white hover:bg-primary/90">
+              Today’s summary · Print
+            </Link>
+            <Link href="/console/checkout/day" className="inline-flex h-10 items-center rounded-lg border border-primary/40 px-4 font-heading text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary hover:bg-cream/60">
+              Day open / close
+            </Link>
+          </div>
         )}
       </div>
 

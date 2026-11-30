@@ -6,6 +6,7 @@ export const clinicAdminNav: NavItem[] = [
   { label: 'Overview', href: '/admin/dashboard', icon: 'dashboard' },
   { label: 'Appointments', href: '/admin/appointments', icon: 'calendar', group: 'Clinic' },
   { label: 'Customers', href: '/admin/customers', icon: 'users', group: 'Clinic' },
+  { label: 'Sales summaries', href: '/admin/sales-summaries', icon: 'bar-chart', group: 'Clinic' },
   { label: 'Leads', href: '/admin/leads', icon: 'inbox', group: 'Clinic' },
   { label: 'Messages', href: '/admin/messages', icon: 'message-square', group: 'Clinic' },
   { label: 'Reviews', href: '/admin/reviews', icon: 'star', group: 'Clinic' },

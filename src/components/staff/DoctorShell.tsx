@@ -47,7 +47,7 @@ export default function DoctorShell({
               icon={ICON_BY_LABEL[item.label] ?? LayoutDashboard}
               // '/doctor' must match exactly — every other route is a prefix match.
               active={item.href === '/doctor' ? pathname === item.href : pathname.startsWith(item.href) && !doctorNav.some((o) => o.href.length > item.href.length && o.href.startsWith(item.href) && pathname.startsWith(o.href))}
-              badge={item.href === '/doctor/consultations' ? toClearCount : null}
+              badge={item.href === '/doctor/schedule' ? toClearCount : null}
             />
           ))}
         </PortalNavSection>

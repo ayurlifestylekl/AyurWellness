@@ -1,7 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import type { Database } from '@/lib/database.types'
 
-export type UserRole = 'admin' | 'customer' | 'sales_agent' | 'doctor' | 'front_desk' | 'product_manager'
+export type UserRole = 'admin' | 'customer' | 'sales_agent' | 'doctor' | 'front_desk' | 'front_desk_doctor' | 'product_manager'
 
 export type CurrentUser = {
   authId: string
@@ -60,6 +60,7 @@ export function homeForRole(role: UserRole): string {
     case 'doctor':
       return '/doctor'
     case 'front_desk':
+    case 'front_desk_doctor':
       return '/console'
     case 'product_manager':
       return '/product-management'

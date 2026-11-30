@@ -7,7 +7,7 @@ describe('operational dashboard navigation', () => {
   })
   it('keeps required operational destinations', () => {
     expect(consoleNav.map((x) => x.label)).toEqual(expect.arrayContaining(['Needs therapist', 'Today', 'Confirmed', 'Schedule']))
-    expect(doctorNav.map((x) => x.label)).toEqual(expect.arrayContaining(['Overview', 'Schedule', 'Calendar', 'Patients', 'Consultations']))
+    expect(doctorNav.map((x) => x.label)).toEqual(expect.arrayContaining(['Overview', 'Schedule', 'Patients']))
   })
 
   it('points "Needs therapist" at the paid-but-unassigned backstop queue, not the availability board', () => {

@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation'
 import { createClient as ssr } from '@/lib/supabase/server'
 import { createClient as createSb, type SupabaseClient } from '@supabase/supabase-js'
 
-export type StaffRole = 'admin' | 'doctor' | 'front_desk'
+import { roleAllowed, type StaffRole } from './roles'
+export type { StaffRole } from './roles'
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ServiceDb = SupabaseClient<any, 'public', any>
 
@@ -25,7 +26,7 @@ export async function requireStaff(
   const { data: profileRaw } = await s.from('users').select('role').eq('id', user.id).maybeSingle()
   const profile = profileRaw as { role: string } | null
   const role = (profile?.role ?? null) as StaffRole | null
-  if (!role || !allowed.includes(role)) {
+  if (!role || !roleAllowed(role, allowed)) {
     redirect(allowed.includes('doctor') && !allowed.includes('front_desk') ? '/doctor/login' : '/frontdesk')
   }
 

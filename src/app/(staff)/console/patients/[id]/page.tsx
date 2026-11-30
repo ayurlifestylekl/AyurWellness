@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation'
 import { requireStaff } from '@/lib/staff/guard'
+import { isClinical } from '@/lib/staff/roles'
 import { getAppointmentDetail } from '@/lib/staff/appointments'
 import { findPatientRecordFor, getPatientRecord, getPatientVisits } from '@/lib/staff/patients'
 import PatientProfile from '@/components/staff/PatientProfile'
@@ -21,7 +22,7 @@ export default async function ConsolePatientPage({ params }: { params: { id: str
   const latest = booking ?? (visits[0] ? await getAppointmentDetail(db, visits[0].id) : null)
   // Case sheets are clinical: admin sees them here, front desk doesn't.
   const [caseSheets, photos, bills, balances] = await Promise.all([
-    role === 'admin' && record ? listCaseSheets(db, record.id) : Promise.resolve(role === 'admin' ? [] : undefined),
+    isClinical(role) && record ? listCaseSheets(db, record.id) : Promise.resolve(isClinical(role) ? [] : undefined),
     record ? listPatientPhotos(db, record.id) : Promise.resolve([]),
     listBillsFor(db, { patientId: record?.id ?? null, appointmentIds: visits.map((v) => v.id) }),
     record ? getPatientBalances(db, record.id) : Promise.resolve(null),

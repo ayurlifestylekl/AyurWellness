@@ -65,7 +65,10 @@ export async function createBill(raw: unknown): Promise<Result<{ id: string }>> 
     appointmentId = a.id
     name = a.patientName ?? 'Guest'
     phone = a.patientPhone ?? null
-    patientId = (await findPatientRecordFor(db, a))?.id ?? null
+    const profile = await findPatientRecordFor(db, a)
+    patientId = profile?.id ?? null
+    // The bill reads the patient's saved name, not the shorter one typed when booking.
+    if (profile) name = profile.fullName
     const { data: row } = await db
       .from('appointments')
       .select('booking_kind, treatment_id, treatment_name, payable_amount_rm, payment_status')
@@ -92,7 +95,10 @@ export async function createBill(raw: unknown): Promise<Result<{ id: string }>> 
   if (name.length < 1) return { ok: false, error: 'Enter the customer’s name.' }
   if (phone && !normalizePhone(phone)) phone = null
   // A walk-in who is already a saved patient (same phone + first name) is linked to their record.
-  if (!patientId && phone) patientId = (await findPatientRecordFor(db, { patientPhone: phone, customerId: null, patientName: name }))?.id ?? null
+  if (!patientId && phone) {
+    const profile = await findPatientRecordFor(db, { patientPhone: phone, customerId: null, patientName: name })
+    if (profile) { patientId = profile.id; name = profile.fullName }
+  }
 
   const { data: bill, error } = await db
     .from('counter_sales')

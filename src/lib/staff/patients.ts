@@ -170,6 +170,56 @@ export async function findPatientRecordFor(
   return (data ?? []).map(mapRecord).find((r: PatientRecord) => recordKey(r) === key) ?? null
 }
 
+/**
+ * The saved profile for a name and phone typed at the counter: the profile's
+ * full name and id, so a booking or bill made as "Akhil" reads as the
+ * patient's real name ("Akhil Harikumaranthampy Sreelatha"). Null when nobody
+ * saved matches (a new person keeps what was typed).
+ */
+export async function profileIdentity(
+  db: ServiceDb,
+  p: { phone: string | null | undefined; name: string | null | undefined },
+): Promise<{ id: string; name: string } | null> {
+  const r = await findPatientRecordFor(db, { patientPhone: p.phone ?? null, customerId: null, patientName: p.name ?? null })
+  return r ? { id: r.id, name: r.fullName } : null
+}
+
+/**
+ * A profile's name or phone was corrected: every booking that belonged to the
+ * old details moves to the new ones, so the person is still found as one patient
+ * and every bill reads the corrected name. Returns how many bookings changed.
+ */
+export async function carryProfileChange(
+  db: ServiceDb,
+  before: { phone: string; fullName: string },
+  after: { phone: string; fullName: string },
+): Promise<number> {
+  const oldKey = recordKey(before)
+  const newKey = recordKey(after)
+  if (!oldKey || oldKey === newKey && before.fullName === after.fullName && before.phone === after.phone) return 0
+  const phone = normalizePhone(before.phone)
+  if (!phone) return 0
+  const { data, error } = await db
+    .from('appointments')
+    .select('id, patient_name, patient_phone')
+    .ilike('patient_phone', `*${phone.slice(-7).split('').join('*')}*`)
+    .limit(500)
+  if (error) {
+    console.error('[staff/patients] carry change:', error.message)
+    return 0
+  }
+  const ids = (data ?? [])
+    .filter((r) => patientKey({ patientPhone: r.patient_phone, customerId: null, patientName: r.patient_name }) === oldKey)
+    .map((r) => r.id as string)
+  if (!ids.length) return 0
+  const { error: upErr } = await db.from('appointments').update({ patient_name: after.fullName, patient_phone: after.phone }).in('id', ids)
+  if (upErr) {
+    console.error('[staff/patients] carry update:', upErr.message)
+    return 0
+  }
+  return ids.length
+}
+
 async function getAllPatientRecords(db: ServiceDb): Promise<PatientRecord[]> {
   const out: PatientRecord[] = []
   for (let from = 0; ; from += 1000) {

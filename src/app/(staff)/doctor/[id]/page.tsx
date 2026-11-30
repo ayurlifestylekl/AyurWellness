@@ -13,8 +13,11 @@ import MarkContactedButton from '@/components/staff/MarkContactedButton'
 import RefundRequestPanel from '@/components/staff/RefundRequestPanel'
 import PatientVisitHistory from '@/components/staff/PatientVisitHistory'
 import VisitRemarks from '@/components/staff/VisitRemarks'
-import { listVisitRemarks } from '@/lib/staff/patient-files'
-import { getPatientVisits } from '@/lib/staff/patients'
+import { listCaseSheets, listVisitRemarks } from '@/lib/staff/patient-files'
+import { findPatientRecordFor, getPatientVisits } from '@/lib/staff/patients'
+import { listBillsFor } from '@/lib/counter/queries'
+import PatientRecordPanel from '@/components/staff/PatientRecordPanel'
+import CompleteConsultationButton from '@/components/staff/CompleteConsultationButton'
 import { canClearConsultation } from '@/lib/booking/consultation-rules'
 import { reconcilePendingRefundsSafe, bookingRefundDependencies } from '@/lib/payments/refund'
 
@@ -36,6 +39,14 @@ export default async function DoctorPatientPage({ params }: { params: { id: stri
   await reconcilePendingRefundsSafe(bookingRefundDependencies())
   const refunds = await getRefundsForAppointment(db, a.id)
   const visits = await getPatientVisits(db, a)
+  // The saved profile behind this booking: its name, case sheets and bills.
+  const record = await findPatientRecordFor(db, a)
+  const [caseSheets, bills] = await Promise.all([
+    record ? listCaseSheets(db, record.id) : Promise.resolve([]),
+    listBillsFor(db, { patientId: record?.id ?? null, appointmentIds: [a.id] }),
+  ])
+  const isConsultation = a.bookingKind === 'consultation'
+  const canComplete = isConsultation && ['scheduled', 'confirmed', 'checked_in', 'in_progress'].includes(a.status)
   const canShowClearance = a.treatmentUnlocked || canClearConsultation({
     bookingKind: a.bookingKind,
     status: a.status,
@@ -64,6 +75,7 @@ export default async function DoctorPatientPage({ params }: { params: { id: stri
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-6">
+          <PatientRecordPanel record={record} appointmentId={a.id} base="/doctor" caseSheets={caseSheets} bills={bills} />
           <PatientHealthPanel p={a} hideContact={hideContact} />
           <PatientVisitHistory visits={visits} currentId={a.id} patientName={a.patientName} linkBase="/doctor" showClinical />
           <VisitRemarks appointmentId={a.id} remarks={await listVisitRemarks(db, [a.id])} />
@@ -108,17 +120,25 @@ export default async function DoctorPatientPage({ params }: { params: { id: stri
             />
           )}
           {refunds.length > 0 && <RefundRequestPanel refunds={refunds} canApprove={role !== 'doctor'} />}
-          {a.bookingKind === 'consultation' && (canShowClearance ? (
-            <UnlockTreatment consultationId={a.id} treatmentId={a.treatmentId} unlocked={a.treatmentUnlocked} outcome={a.consultationOutcome ?? null} />
-          ) : (
-            <div className="rounded-xl border border-accent/30 bg-white p-5">
-              <h3 className="font-heading text-[12px] font-bold uppercase tracking-[0.16em] text-accent">Treatment clearance</h3>
-              <p className="mt-2 font-body text-[13px] text-dark/60">
-                Clearance becomes available after this consultation is attended and its appointment time has arrived.
-              </p>
-            </div>
-          ))}
-          <ClinicalNotes id={a.id} initial={a.clinicalNotes} />
+          {canComplete && <CompleteConsultationButton id={a.id} />}
+          {/* A consultation is recorded on the case sheet; clearing for treatment is kept, folded away. */}
+          {isConsultation && (
+            <details className="rounded-xl border border-accent/30 bg-white" open={a.treatmentUnlocked}>
+              <summary className="cursor-pointer select-none px-5 py-3 font-heading text-[12px] font-bold uppercase tracking-[0.16em] text-accent">
+                Clear for treatment (optional)
+              </summary>
+              <div className="px-1 pb-1">
+                {canShowClearance ? (
+                  <UnlockTreatment consultationId={a.id} treatmentId={a.treatmentId} unlocked={a.treatmentUnlocked} outcome={a.consultationOutcome ?? null} />
+                ) : (
+                  <p className="px-4 pb-4 font-body text-[13px] text-dark/60">
+                    Clearance becomes available after this consultation is attended and its appointment time has arrived.
+                  </p>
+                )}
+              </div>
+            </details>
+          )}
+          {!isConsultation && <ClinicalNotes id={a.id} initial={a.clinicalNotes} />}
         </div>
       </div>
     </div>

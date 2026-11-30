@@ -3,7 +3,7 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { BookingKind, BookingStatus, Gender } from '@/types/booking'
-import { getOperationalActionState } from '@/lib/booking/operations'
+import { getOperationalActionState, isReadyToRun } from '@/lib/booking/operations'
 import { approveAndAssign, assignTherapist, setStatus, rejectBooking, deleteBooking } from '@/lib/staff/actions'
 import type { Therapist } from '@/lib/staff/therapist-format'
 import { therapistLabel } from '@/lib/staff/therapist-format'
@@ -97,7 +97,9 @@ export default function AppointmentActions({
     assignedTherapistCode,
     status,
   })
-  const needsApproval = status === 'pending' || status === 'scheduled'
+  // Booked at the centre with the therapist already chosen: nothing to approve, go straight to Check in.
+  const readyToRun = isReadyToRun({ status, bookingKind, assignedTherapistCode })
+  const needsApproval = (status === 'pending' || status === 'scheduled') && !readyToRun
   const isRequestPhase = status === 'pending' || status === 'scheduled' || status === 'awaiting_payment'
   const canReject = isRequestPhase
   const showDangerZone = canReject || canDelete
@@ -167,7 +169,7 @@ export default function AppointmentActions({
         <p className="font-body text-[13px] text-dark/65">Approved — waiting for the customer to pay. They&apos;ll be confirmed automatically once payment succeeds.</p>
       )}
 
-      {(status === 'confirmed' || status === 'checked_in' || status === 'in_progress') && !isConsultation && (
+      {(status === 'confirmed' || status === 'checked_in' || status === 'in_progress' || readyToRun) && !isConsultation && (
         <div className="mb-4 space-y-3 rounded-lg bg-cream px-3 py-3">
           <p className="font-heading text-[10px] font-semibold uppercase tracking-[0.14em] text-dark/55">
             Therapist{assignedTherapistCode ? '' : ' — not yet assigned'}
@@ -193,10 +195,10 @@ export default function AppointmentActions({
         </div>
       )}
 
-      {(status === 'confirmed' || status === 'checked_in' || status === 'in_progress') && (
+      {(status === 'confirmed' || status === 'checked_in' || status === 'in_progress' || readyToRun) && (
         <div>
           <div className="flex flex-wrap gap-2">
-            {status === 'confirmed' && <Btn onClick={() => run(() => setStatus(id, 'checked_in'))} disabled={pending || operationalActionBlocked}>Check in</Btn>}
+            {(status === 'confirmed' || readyToRun) && <Btn onClick={() => run(() => setStatus(id, 'checked_in'))} disabled={pending || operationalActionBlocked}>Check in</Btn>}
             {status === 'checked_in' && <Btn onClick={() => run(() => setStatus(id, 'in_progress'))} disabled={pending || operationalActionBlocked}>Start treatment</Btn>}
             {status === 'in_progress' && <Btn onClick={() => run(() => setStatus(id, 'completed'))} disabled={pending}>Complete</Btn>}
             {status !== 'in_progress' && <Btn danger onClick={() => run(() => setStatus(id, 'no_show'))} disabled={pending}>No-show</Btn>}

@@ -2,6 +2,8 @@
 
 import { z } from 'zod'
 import { requireStaff } from '@/lib/staff/guard'
+import { hasElevation } from '@/lib/staff/elevation'
+import { ADMIN_REQUIRED } from '@/lib/staff/roles'
 import { dayActivity } from './day-queries'
 import { breakdownTotal, cleanBreakdown, expectedCash, summarizeDay } from './day'
 import { toSen } from './rules'
@@ -60,9 +62,10 @@ export async function closeDay(raw: unknown): Promise<Result> {
   return { ok: true }
 }
 
-/** Admin only: reopen a closed day (e.g. a late bill or a counting mistake). */
+/** Admin only (or any staff member after typing an admin password): reopen a closed day (e.g. a late bill or a counting mistake). */
 export async function reopenDay(day: string): Promise<Result> {
-  const { db } = await requireStaff(['admin'])
+  const { db, role, userId } = await requireStaff(['admin', 'front_desk', 'doctor'])
+  if (role !== 'admin' && !(await hasElevation(userId))) return { ok: false, error: ADMIN_REQUIRED }
   if (!ymd.safeParse(day).success) return { ok: false, error: 'Day not found.' }
   let { error } = await db.from('counter_days').update({ closed_at: null, closed_by: null, counted_cash_rm: null, expected_cash_rm: null, summary: null, closing_breakdown: null }).eq('day', day)
   if (error && /closing_breakdown/.test(error.message)) ({ error } = await db.from('counter_days').update({ closed_at: null, closed_by: null, counted_cash_rm: null, expected_cash_rm: null, summary: null }).eq('day', day))

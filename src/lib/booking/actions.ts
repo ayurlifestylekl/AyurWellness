@@ -17,6 +17,7 @@ import { countOverlapping, hasCapacity, type Slot } from './scheduling'
 import { fetchBlocksOnOrAfter, blockedIntervalsForDate, isBlocked } from './blocks'
 import { therapistsForGender, getAllVaidyas, VAIDYA_BLOCK_CODE, type Vaidya } from '@/lib/staff/therapists'
 import { requireStaff } from '@/lib/staff/guard'
+import { profileIdentity } from '@/lib/staff/patients'
 import { mytDayKey } from '@/lib/datetime'
 import { validateLegacyParentConsultationLink } from './consultation-rules'
 import { freeVaidyaIn, selectBookableVaidyas, type ConsultationAvailabilityContext } from './consultation-availability'
@@ -506,7 +507,7 @@ export async function createGroupBooking(input: {
   acceptedPolicies: boolean
   guests: GroupGuest[]
 }): Promise<CreateBookingResult> {
-  const { userId, db: sb } = await requireStaff(['admin', 'front_desk'])
+  const { userId, db: sb } = await requireStaff(['admin', 'front_desk', 'doctor'])
   if (!input.acceptedPolicies) return { error: 'Please accept the booking policies to continue.' }
   if (input.patientEmail?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.patientEmail.trim())) {
     return { error: 'Please enter a valid email address.' }
@@ -549,6 +550,13 @@ export async function createGroupBooking(input: {
 
   const groupId = crypto.randomUUID()
 
+  // Returning patients are booked under the name on their saved profile.
+  const profileNames = new Map<string, string>()
+  for (const g of guests) {
+    const hit = await profileIdentity(sb, { phone: input.patientPhone, name: g.name })
+    if (hit) profileNames.set(g.name, hit.name)
+  }
+
   const rows = guests.map((g) => {
     const assigned = g.assignedTherapistCode?.trim() || null
     const t = input.treatmentId ? byId.get(g.treatmentId?.trim() || input.treatmentId) : undefined
@@ -569,7 +577,7 @@ export async function createGroupBooking(input: {
       requested_datetime: g.preferredAt,
       requested_datetime_alt: null,
       appointment_date_time: g.preferredAt,
-      patient_name: g.name.trim(),
+      patient_name: profileNames.get(g.name) ?? g.name.trim(),
       patient_phone: input.patientPhone?.trim() || null,
       patient_email: input.patientEmail?.trim() || null,
       patient_gender: g.gender,

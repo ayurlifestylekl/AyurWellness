@@ -28,3 +28,14 @@ describe('booking status machine', () => {
     expect(Object.keys(STATUS_LABEL)).toContain('no_show')
   })
 })
+
+describe('bookings made at the centre', () => {
+  it('a scheduled booking can be checked in or marked no-show without approval', () => {
+    expect(canTransition('scheduled', 'checked_in')).toBe(true)
+    expect(canTransition('scheduled', 'no_show')).toBe(true)
+  })
+  it('still cannot jump to in progress or completed', () => {
+    expect(canTransition('scheduled', 'in_progress')).toBe(false)
+    expect(canTransition('scheduled', 'completed')).toBe(false)
+  })
+})

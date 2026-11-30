@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { closeDay, openDay, reopenDay } from '@/lib/counter/day-actions'
 import { DENOMINATIONS, breakdownTotal, cashDifference, type CashBreakdown } from '@/lib/counter/day'
 import { parseRm, rm } from '@/lib/counter/rules'
+import { useAdminGate } from './AdminPasswordDialog'
 
 const field = 'rounded-lg border border-accent/30 bg-white px-3 py-2 font-body text-[14px] text-dark focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40'
 const btn = 'rounded-lg bg-accent px-5 py-2.5 font-heading text-[11px] font-bold uppercase tracking-[0.12em] text-white hover:bg-accent/90 disabled:opacity-50'
@@ -117,22 +118,27 @@ export function CloseDayForm({ day, expectedRm, countByNotes = false }: { day: s
 export function ReopenDayButton({ day }: { day: string }) {
   const router = useRouter()
   const [pending, start] = useTransition()
+  const gate = useAdminGate()
+  const go = () =>
+    start(async () => {
+      await gate.run(() => reopenDay(day))
+      router.refresh()
+    })
   return (
-    <button
-      type="button"
-      disabled={pending}
-      onClick={() => {
-        if (!confirm('Reopen this day? The closing count will be cleared and done again.')) return
-        start(async () => {
-          const res = await reopenDay(day)
-          if (!res.ok) alert(res.error)
-          router.refresh()
-        })
-      }}
-      className="rounded-lg border border-accent/30 px-4 py-2 font-heading text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary hover:bg-cream/60 disabled:opacity-50"
-    >
-      {pending ? 'Reopening…' : 'Reopen day (admin)'}
-    </button>
+    <>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => {
+          if (!confirm('Reopen this day? The closing count will be cleared and done again.')) return
+          go()
+        }}
+        className="rounded-lg border border-accent/30 px-4 py-2 font-heading text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary hover:bg-cream/60 disabled:opacity-50"
+      >
+        {pending ? 'Reopening…' : 'Reopen day'}
+      </button>
+      {gate.dialog}
+    </>
   )
 }
 

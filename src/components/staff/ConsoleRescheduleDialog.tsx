@@ -7,8 +7,8 @@ import type { Therapist } from '@/lib/staff/therapist-format'
 import { rescheduleFromGrid, deleteBooking, getAppointmentTiming } from '@/lib/staff/actions'
 import { fmtMY, mytDayKey, mytTimeOfDay } from '@/lib/datetime'
 import { therapistLabel } from '@/lib/staff/therapist-format'
-
-const DURATION_OPTIONS = [30, 45, 60, 90, 120]
+import type { ServiceOption } from '@/lib/staff/services'
+import ServicePicker from './ServicePicker'
 
 const OPEN = 9 * 60 + 30
 const CLOSE = 20 * 60 + 30
@@ -37,15 +37,20 @@ interface Props {
   appt: GridAppt
   date: string
   therapists: Therapist[]
+  /** The full treatment list; when given, the treatment can be changed too. */
+  services?: ServiceOption[]
+  canDelete?: boolean
   onClose: () => void
   onSuccess: () => void
 }
 
-export default function ConsoleRescheduleDialog({ appt, date, therapists, onClose, onSuccess }: Props) {
+export default function ConsoleRescheduleDialog({ appt, date, therapists, services = [], canDelete = true, onClose, onSuccess }: Props) {
   const [newDate, setNewDate] = useState(date)
   const [newTimeMin, setNewTimeMin] = useState<number>(appt.startMin)
   const [patientName, setPatientName] = useState(appt.patientName ?? '')
   const [durationMins, setDurationMins] = useState(appt.durationMins)
+  const [serviceId, setServiceId] = useState('')
+  const chosenService = services.find((x) => x.id === serviceId) ?? null
   const [therapistCode, setTherapistCode] = useState<string>(appt.therapistCode ?? '')
   const [room, setRoom] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -73,7 +78,7 @@ export default function ConsoleRescheduleDialog({ appt, date, therapists, onClos
       if (userEdited.current) return
       setNewDate(freshDate)
       setNewTimeMin(freshMin)
-      setDurationMins(fresh.durationMins)
+      if (!serviceId) setDurationMins(fresh.durationMins)
       if (fresh.patientName) setPatientName(fresh.patientName)
     })
     return () => { cancelled = true }
@@ -112,7 +117,8 @@ export default function ConsoleRescheduleDialog({ appt, date, therapists, onClos
         newStartAt: startAt,
         newTherapistCode: therapistCode || null,
         newPatientName: patientName || null,
-        newDurationMins: durationMins || null,
+        newDurationMins: chosenService ? null : durationMins || null,
+        newTreatmentId: chosenService?.id ?? null,
         room: room || null,
       })
       if ('error' in res) {
@@ -179,6 +185,12 @@ export default function ConsoleRescheduleDialog({ appt, date, therapists, onClos
             </Field>
           </div>
 
+          {services.length > 0 && (
+            <Field label={`Treatment (now: ${appt.treatmentName ?? 'none'})`}>
+              <ServicePicker services={services} value={serviceId} onChange={(id) => { userEdited.current = true; setServiceId(id) }} placeholder="Keep current treatment" />
+            </Field>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <Field label="Therapist">
               <select value={therapistCode} onChange={(e) => setTherapistCode(e.target.value)} className={inp}>
@@ -188,12 +200,8 @@ export default function ConsoleRescheduleDialog({ appt, date, therapists, onClos
                 ))}
               </select>
             </Field>
-            <Field label="Duration">
-              <select value={durationMins} onChange={(e) => { userEdited.current = true; setDurationMins(Number(e.target.value)) }} className={inp}>
-                {(DURATION_OPTIONS.includes(durationMins) ? DURATION_OPTIONS : [...DURATION_OPTIONS, durationMins].sort((a, b) => a - b)).map((d) => (
-                  <option key={d} value={d}>{d} min</option>
-                ))}
-              </select>
+            <Field label="Length">
+              <p className="rounded-lg border border-accent/15 bg-cream/40 px-3 py-2 font-body text-[14px] text-dark/70">{chosenService ? chosenService.durationMins : durationMins} min</p>
             </Field>
           </div>
 
@@ -206,9 +214,9 @@ export default function ConsoleRescheduleDialog({ appt, date, therapists, onClos
 
         <div className="mt-5 flex flex-wrap gap-2">
           <button onClick={onClose} className="rounded-xl border border-accent/30 px-4 py-2 font-heading text-[11px] font-bold uppercase tracking-[0.12em] text-dark/70 hover:bg-cream">Cancel</button>
-          <button onClick={handleDelete} disabled={pending} className="rounded-xl border border-red-300 px-4 py-2 font-heading text-[11px] font-bold uppercase tracking-[0.12em] text-red-700 hover:bg-red-50 disabled:opacity-60">
+          {canDelete && <button onClick={handleDelete} disabled={pending} className="rounded-xl border border-red-300 px-4 py-2 font-heading text-[11px] font-bold uppercase tracking-[0.12em] text-red-700 hover:bg-red-50 disabled:opacity-60">
             {pending ? 'Deleting…' : 'Delete'}
-          </button>
+          </button>}
           <button onClick={submit} disabled={pending} className="rounded-xl bg-accent px-5 py-2 font-heading text-[11px] font-bold uppercase tracking-[0.12em] text-white hover:bg-accent/90 disabled:opacity-60">
             {pending ? 'Rescheduling…' : 'Reschedule'}
           </button>

@@ -41,3 +41,11 @@ describe('switching between front desk and doctor', () => {
     expect(PORTALS.doctor.login).toBe('/doctor/login')
   })
 })
+
+describe('the combined front desk + doctor login', () => {
+  it('jumps between portals without signing out', () => {
+    expect(switchOutcome('front_desk_doctor', 'doctor')).toEqual({ kind: 'go', to: '/doctor' })
+    expect(switchOutcome('front_desk_doctor', 'console')).toEqual({ kind: 'go', to: '/console' })
+    expect(switchButton('front_desk_doctor', 'console')).toMatchObject({ instant: true, confirm: null })
+  })
+})

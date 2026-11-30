@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { notFound } from 'next/navigation'
+import { isClinical } from '@/lib/staff/roles'
 import { requireStaff } from '@/lib/staff/guard'
 import { getAppointmentDetail, getGroupAppointments, getBookingEvents, getRefundsForAppointment } from '@/lib/staff/appointments'
 import { therapistsForGender } from '@/lib/staff/therapists'
@@ -12,11 +13,11 @@ import BookingEventHistory from '@/components/staff/BookingEventHistory'
 import RefundRequestPanel from '@/components/staff/RefundRequestPanel'
 import PatientVisitHistory from '@/components/staff/PatientVisitHistory'
 import VisitRemarks from '@/components/staff/VisitRemarks'
-import { listVisitRemarks } from '@/lib/staff/patient-files'
-import BillsList from '@/components/staff/BillsList'
-import StartBillButton from '@/components/staff/StartBillButton'
+import { listCaseSheets, listVisitRemarks } from '@/lib/staff/patient-files'
+import PatientRecordPanel from '@/components/staff/PatientRecordPanel'
+import CompleteConsultationButton from '@/components/staff/CompleteConsultationButton'
 import { listBillsFor } from '@/lib/counter/queries'
-import { getPatientVisits } from '@/lib/staff/patients'
+import { findPatientRecordFor, getPatientVisits } from '@/lib/staff/patients'
 import { bookingRef } from '@/lib/booking/ref'
 import { reconcilePendingRefundsSafe, bookingRefundDependencies } from '@/lib/payments/refund'
 
@@ -27,7 +28,7 @@ function fmt(dt: string | null) {
 }
 
 export default async function ConsoleDetailPage({ params }: { params: { id: string } }) {
-  const { db } = await requireStaff(['admin', 'front_desk'])
+  const { db, role } = await requireStaff(['admin', 'front_desk'])
   const [a, therapists] = await Promise.all([getAppointmentDetail(db, params.id), therapistsForGender(null)])
   if (!a) notFound()
 
@@ -40,6 +41,11 @@ export default async function ConsoleDetailPage({ params }: { params: { id: stri
   await reconcilePendingRefundsSafe(bookingRefundDependencies())
   const refunds = await getRefundsForAppointment(db, a.id)
   const visits = await getPatientVisits(db, a)
+  const record = await findPatientRecordFor(db, a)
+  // Case sheets are clinical: admin sees them here, front desk does not.
+  const caseSheets = isClinical(role) && record ? await listCaseSheets(db, record.id) : undefined
+  const bills = await listBillsFor(db, { patientId: record?.id ?? null, appointmentIds: [a.id] })
+  const canComplete = a.bookingKind === 'consultation' && ['scheduled', 'confirmed', 'checked_in', 'in_progress'].includes(a.status)
 
   return (
     <div>
@@ -71,9 +77,9 @@ export default async function ConsoleDetailPage({ params }: { params: { id: stri
             </div>
           </div>
           {refunds.length > 0 && <RefundRequestPanel refunds={refunds} canApprove />}
+          <PatientRecordPanel record={record} appointmentId={a.id} base="/console" caseSheets={caseSheets} bills={bills} />
           <PatientHealthPanel p={a} />
           <PatientVisitHistory visits={visits} currentId={a.id} patientName={a.patientName} linkBase="/console" />
-          <BillsList title="Bills for this visit" bills={await listBillsFor(db, { appointmentIds: [a.id] })} action={<StartBillButton appointmentId={a.id} label="Bill this visit" />} />
           <VisitRemarks appointmentId={a.id} remarks={await listVisitRemarks(db, [a.id])} />
           <BookingEventHistory events={events} />
         </div>
@@ -117,6 +123,7 @@ export default async function ConsoleDetailPage({ params }: { params: { id: stri
               assignedTherapistName={a.assignedTherapistName}
             />
           )}
+          {canComplete && <CompleteConsultationButton id={a.id} />}
         </div>
       </div>
     </div>

@@ -152,7 +152,8 @@ export async function getIncomingRequests(db: ServiceDb): Promise<StaffAppointme
 }
 
 /** Active (front-desk relevant) statuses for a day's running schedule. */
-const ACTIVE_TODAY_STATUSES: BookingStatus[] = ['confirmed', 'checked_in', 'in_progress', 'completed']
+// 'scheduled' = booked at the centre on the schedule; it belongs on today's board like a confirmed one.
+const ACTIVE_TODAY_STATUSES: BookingStatus[] = ['scheduled', 'confirmed', 'checked_in', 'in_progress', 'completed']
 
 /** Today's booked appointments, ordered by time — the front-desk day board. */
 export async function getTodayAppointments(db: ServiceDb): Promise<StaffAppointment[]> {

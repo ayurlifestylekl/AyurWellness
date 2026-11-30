@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import type { BookingKind, Gender } from '@/types/booking'
 import type { Therapist } from '@/lib/staff/therapist-format'
@@ -14,9 +14,11 @@ interface Props {
   therapists: Therapist[]
   /** Pre-filled when opened from a patient's page. */
   initialClient?: { name: string; phone: string; email: string; gender: Gender | null } | null
+  /** The day shown on the schedule beside the form; picking another day there moves the booking date. */
+  gridDate?: string
 }
 
-export default function StaffNewBooking({ treatments, therapists, initialClient }: Props) {
+export default function StaffNewBooking({ treatments, therapists, initialClient, gridDate }: Props) {
   const router = useRouter()
   const [kind, setKind] = useState<BookingKind>('treatment')
   const [treatmentId, setTreatmentId] = useState('')
@@ -31,6 +33,14 @@ export default function StaffNewBooking({ treatments, therapists, initialClient 
   const [assignedTherapist, setAssignedTherapist] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, start] = useTransition()
+
+  // Following the schedule beside the form: another day there moves the booking to that day, keeping the time.
+  const firstGridDate = useRef(gridDate)
+  useEffect(() => {
+    if (!gridDate || gridDate === firstGridDate.current) return
+    firstGridDate.current = gridDate
+    setPreferredAt((cur) => `${gridDate}T${cur.slice(11, 16) || '10:00'}`)
+  }, [gridDate])
 
   // Walk-in bookings exclude enquiry-only therapies.
   const bookable = treatments.filter((t) => t.bookingType !== 'enquiry')
@@ -83,7 +93,7 @@ export default function StaffNewBooking({ treatments, therapists, initialClient 
   }
 
   return (
-    <form onSubmit={submit} className="max-w-xl space-y-4 rounded-xl border border-accent/30 bg-white p-6">
+    <form onSubmit={submit} className="w-full max-w-xl space-y-4 rounded-xl border border-accent/30 bg-white p-6">
       <div className="flex gap-2">
         {(['treatment', 'consultation'] as BookingKind[]).map((k) => (
           <button

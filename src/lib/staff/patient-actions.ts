@@ -3,7 +3,7 @@
 import { z } from 'zod'
 import { revalidatePath } from 'next/cache'
 import { requireStaff } from '@/lib/staff/guard'
-import { normalizePhone, recordKey, searchReturningClients, type ReturningClient } from '@/lib/staff/patients'
+import { carryProfileChange, normalizePhone, recordKey, searchReturningClients, type ReturningClient } from '@/lib/staff/patients'
 
 /** "Find existing client" on the console booking forms (front desk + admin). */
 export async function findReturningClients(query: string): Promise<ReturningClient[]> {
@@ -98,6 +98,13 @@ export async function savePatient(raw: unknown): Promise<SavePatientResult> {
     updated_at: new Date().toISOString(),
   }
 
+  // Before editing, remember the old name and phone: bookings and bills follow the correction.
+  let before: { phone: string; fullName: string } | null = null
+  if (v.id) {
+    const { data: old } = await db.from('patients').select('full_name, phone').eq('id', v.id).maybeSingle()
+    if (old) before = { phone: old.phone, fullName: old.full_name }
+  }
+
   // Age is kept only when there is no date of birth (the date of birth gives the age).
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date())
   const ageCols = v.dateOfBirth || v.age === null ? { age_years: null, age_recorded_on: null } : { age_years: v.age, age_recorded_on: today }
@@ -109,6 +116,17 @@ export async function savePatient(raw: unknown): Promise<SavePatientResult> {
   if (error || !data) {
     console.error('[staff/patient-actions] save:', error?.message)
     return { ok: false, error: 'Could not save the patient. Please try again.' }
+  }
+
+  if (v.id && before) {
+    // Every receipt under this profile now reads the corrected name (also the ones already printed on screen).
+    if (before.fullName !== v.fullName) {
+      const { error: billErr } = await db.from('counter_sales').update({ customer_name: v.fullName }).eq('patient_id', v.id)
+      if (billErr && !/counter_sales|does not exist|Could not find/.test(billErr.message)) console.error('[staff/patient-actions] rename bills:', billErr.message)
+    }
+    if (before.fullName !== v.fullName || before.phone !== v.phone) {
+      await carryProfileChange(db, before, { phone: v.phone, fullName: v.fullName })
+    }
   }
 
   revalidatePath('/console/patients')

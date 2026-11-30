@@ -40,10 +40,10 @@ export default function CheckInButtons({
   return (
     <div className="text-right">
       <div className="flex flex-wrap justify-end gap-1.5">
-        {status === 'confirmed' && <Btn onClick={() => move('checked_in')} disabled={pending || operationalActionBlocked}>Check in</Btn>}
+        {(status === 'confirmed' || status === 'scheduled') && <Btn onClick={() => move('checked_in')} disabled={pending || operationalActionBlocked}>Check in</Btn>}
         {status === 'checked_in' && <Btn onClick={() => move('in_progress')} disabled={pending || operationalActionBlocked}>Start</Btn>}
         {status === 'in_progress' && <Btn onClick={() => move('completed')} disabled={pending}>Complete</Btn>}
-        {(status === 'confirmed' || status === 'checked_in') && (
+        {(status === 'confirmed' || status === 'scheduled' || status === 'checked_in') && (
           <Btn onClick={() => move('no_show')} disabled={pending} danger>No-show</Btn>
         )}
       </div>
