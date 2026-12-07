@@ -12,6 +12,9 @@ import GroupApprovalActions from '@/components/staff/GroupApprovalActions'
 import MarkContactedButton from '@/components/staff/MarkContactedButton'
 import RefundRequestPanel from '@/components/staff/RefundRequestPanel'
 import PatientVisitHistory from '@/components/staff/PatientVisitHistory'
+import PastVisitView from '@/components/staff/PastVisitView'
+import { isPastVisit } from '@/lib/staff/visit-split'
+import { mytDayKey } from '@/lib/datetime'
 import VisitRemarks from '@/components/staff/VisitRemarks'
 import { listCaseSheets, listVisitRemarks } from '@/lib/staff/patient-files'
 import { findPatientRecordFor, getPatientVisits } from '@/lib/staff/patients'
@@ -60,6 +63,49 @@ export default async function DoctorPatientPage({ params }: { params: { id: stri
     .filter(Boolean)
     .join(' · ')
 
+  const actions = isGroup ? (
+      <GroupApprovalActions
+        groupId={a.groupId as string}
+        therapists={therapists}
+        members={groupMembers.map((m) => ({
+          id: m.id,
+          patientName: m.patientName,
+          patientGender: m.patientGender,
+          age: m.guestAge,
+          treatmentName: m.treatmentName,
+          requestedAt: m.requestedDatetime,
+          appointmentAt: m.appointmentDatetime,
+          genderRequirement: m.genderRequirement,
+          status: m.status,
+          assignedTherapistName: m.assignedTherapistName,
+          assignedTherapistCode: m.assignedTherapistCode,
+        }))}
+        backHref={record ? `/doctor/patients/${record.id}` : '/doctor'}
+        canDelete={role === 'admin'}
+      />
+    ) : (
+      <AppointmentActions
+        id={a.id}
+        status={a.status}
+        bookingKind={a.bookingKind}
+        therapists={therapists}
+        genderRequirement={a.genderRequirement}
+        requestedAt={a.requestedDatetime}
+        requestedAtAlt={a.requestedDatetimeAlt}
+        backHref={record ? `/doctor/patients/${record.id}` : '/doctor'}
+        canDelete={role === 'admin'}
+        assignedTherapistCode={a.assignedTherapistCode}
+        assignedTherapistName={a.assignedTherapistName}
+      />
+    )
+
+  // A visit that already happened shows only what was done (notes, bill, case sheets).
+  if (isPastVisit(a, mytDayKey(new Date()))) {
+    return (
+      <PastVisitView a={a} record={record} base="/doctor" bills={bills} caseSheets={caseSheets} showNotes={true} actions={actions} />
+    )
+  }
+
   return (
     <div>
       <Link href="/doctor" className="font-heading text-[11px] font-semibold uppercase tracking-[0.12em] text-dark/50 hover:text-primary">
@@ -84,41 +130,7 @@ export default async function DoctorPatientPage({ params }: { params: { id: stri
           {['pending', 'scheduled'].includes(a.status) && (
             <MarkContactedButton id={a.id} contactedAt={a.contactedAt} />
           )}
-          {isGroup ? (
-            <GroupApprovalActions
-              groupId={a.groupId as string}
-              therapists={therapists}
-              members={groupMembers.map((m) => ({
-                id: m.id,
-                patientName: m.patientName,
-                patientGender: m.patientGender,
-                age: m.guestAge,
-                treatmentName: m.treatmentName,
-                requestedAt: m.requestedDatetime,
-                appointmentAt: m.appointmentDatetime,
-                genderRequirement: m.genderRequirement,
-                status: m.status,
-                assignedTherapistName: m.assignedTherapistName,
-                assignedTherapistCode: m.assignedTherapistCode,
-              }))}
-              backHref="/doctor"
-              canDelete={role === 'admin'}
-            />
-          ) : (
-            <AppointmentActions
-              id={a.id}
-              status={a.status}
-              bookingKind={a.bookingKind}
-              therapists={therapists}
-              genderRequirement={a.genderRequirement}
-              requestedAt={a.requestedDatetime}
-              requestedAtAlt={a.requestedDatetimeAlt}
-              backHref="/doctor"
-              canDelete={role === 'admin'}
-              assignedTherapistCode={a.assignedTherapistCode}
-              assignedTherapistName={a.assignedTherapistName}
-            />
-          )}
+          {actions}
           {refunds.length > 0 && <RefundRequestPanel refunds={refunds} canApprove={role !== 'doctor'} />}
           {canComplete && <CompleteConsultationButton id={a.id} />}
           {/* A consultation is recorded on the case sheet; clearing for treatment is kept, folded away. */}

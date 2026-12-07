@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import type { BookingKind, BookingStatus } from '@/types/booking'
 import { getOperationalActionState } from '@/lib/booking/operations'
 import { setStatus } from '@/lib/staff/actions'
+import { completeVisit } from '@/lib/counter/actions'
+import { useStaffBase } from '@/lib/staff/use-staff-base'
 
 /** Inline quick-action buttons for the front-desk Today board. */
 export default function CheckInButtons({
@@ -19,6 +21,7 @@ export default function CheckInButtons({
   assignedTherapistCode: string | null
 }) {
   const router = useRouter()
+  const base = useStaffBase()
   const [pending, start] = useTransition()
   const { blocked: operationalActionBlocked, message: operationalActionMessage } = getOperationalActionState({
     bookingKind,
@@ -33,6 +36,15 @@ export default function CheckInButtons({
       else alert(res.error)
     })
 
+  // Complete goes straight to the bill, so no finished visit is left unpaid or its package session unused.
+  const complete = () =>
+    start(async () => {
+      const res = await completeVisit(id)
+      if (!res.ok) { alert(res.error); router.refresh(); return }
+      if (res.billId) router.push(`${base}/checkout/${res.billId}`)
+      else router.refresh()
+    })
+
   if (status === 'completed') {
     return <span className="font-heading text-[10.5px] font-bold uppercase tracking-[0.12em] text-green-700">Done</span>
   }
@@ -42,7 +54,7 @@ export default function CheckInButtons({
       <div className="flex flex-wrap justify-end gap-1.5">
         {(status === 'confirmed' || status === 'scheduled') && <Btn onClick={() => move('checked_in')} disabled={pending || operationalActionBlocked}>Check in</Btn>}
         {status === 'checked_in' && <Btn onClick={() => move('in_progress')} disabled={pending || operationalActionBlocked}>Start</Btn>}
-        {status === 'in_progress' && <Btn onClick={() => move('completed')} disabled={pending}>Complete</Btn>}
+        {status === 'in_progress' && <Btn onClick={complete} disabled={pending}>Complete &amp; checkout</Btn>}
         {(status === 'confirmed' || status === 'scheduled' || status === 'checked_in') && (
           <Btn onClick={() => move('no_show')} disabled={pending} danger>No-show</Btn>
         )}

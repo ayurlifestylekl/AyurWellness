@@ -147,3 +147,38 @@ export async function toggleVaidyaPublicFacing(code: string, publicFacing: boole
   revalidatePath('/console')
   return { ok: true }
 }
+
+const LIVE_STATUSES = ['pending', 'scheduled', 'awaiting_payment', 'confirmed', 'checked_in', 'in_progress']
+
+/**
+ * Remove a therapist or Vaidya from the roster for good. Refused while they
+ * still have bookings to come (move those to someone else first). Past visits
+ * keep the name they were seen by, so history is unchanged. Their leave and
+ * blocked times go with them.
+ */
+export async function deleteStaffMember(kind: 'therapist' | 'vaidya', code: string): Promise<Ok | Err> {
+  const { db } = await requireStaff(['admin', 'front_desk'])
+  if (kind === 'vaidya' && code === 'VAIDYA') {
+    return { error: 'This is the main Vaidya: consultations without a chosen Vaidya are booked against them, so they cannot be deleted. Rename or deactivate instead.' }
+  }
+
+  const { count, error: countError } = await db
+    .from('appointments')
+    .select('id', { count: 'exact', head: true })
+    .eq('assigned_therapist_code', code)
+    .in('status', LIVE_STATUSES)
+    .gte('appointment_date_time', new Date(Date.now() - 12 * 3600_000).toISOString())
+  if (countError) return { error: countError.message }
+  if ((count ?? 0) > 0) {
+    return { error: `${code} still has ${count} upcoming booking${count === 1 ? '' : 's'}. Move ${count === 1 ? 'it' : 'them'} to another ${kind === 'vaidya' ? 'Vaidya' : 'therapist'} first, or deactivate instead.` }
+  }
+
+  await db.from('schedule_blocks').delete().eq('therapist_code', code)
+  const { error } = await db.from(kind === 'vaidya' ? 'vaidyas' : 'therapists').delete().eq('code', code)
+  if (error) return { error: error.message }
+
+  revalidatePath('/console/roster')
+  revalidatePath('/console/schedule')
+  revalidatePath('/console')
+  return { ok: true }
+}

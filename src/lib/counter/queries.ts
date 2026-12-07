@@ -63,6 +63,8 @@ export interface Bill {
   balanceUses: { kind: BalanceKind; amount: number }[]
   /** Customer's signature for a claim (PNG data URL), the name signed and when; null if not signed. */
   signature: { png: string; name: string; at: string } | null
+  /** Set when a paid bill was voided: when, by whom and why. */
+  voided: { at: string; byName: string | null; reason: string } | null
 }
 
 const BILL_COLUMNS =
@@ -112,6 +114,7 @@ function mapBill(r: any, names: Map<string, string>): Bill {
       .filter((e) => Number(e.amount) < 0 && e.kind !== 'outstanding')
       .map((e) => ({ kind: e.kind as BalanceKind, amount: -Number(e.amount) })),
     signature: null,
+    voided: null,
   }
 }
 
@@ -139,6 +142,16 @@ export async function getBill(db: ServiceDb, id: string): Promise<Bill | null | 
   // Signature columns arrive with 20261202_bill_signatures.sql; a bill reads fine without them.
   const { data: sig } = await db.from('counter_sales').select('signature_png, signed_name, signed_at').eq('id', id).maybeSingle()
   if (sig?.signature_png) bill.signature = { png: sig.signature_png, name: sig.signed_name ?? bill.customerName, at: sig.signed_at ?? bill.createdAt }
+  // Void columns arrive with 20261207_void_bills.sql.
+  if (bill.status === 'void') {
+    const { data: v } = await db.from('counter_sales').select('voided_at, void_reason, voided_by_staff_id').eq('id', id).maybeSingle()
+    let byName: string | null = null
+    if (v?.voided_by_staff_id) {
+      const { data: u } = await db.from('users').select('full_name').eq('id', v.voided_by_staff_id).maybeSingle()
+      byName = (u as { full_name?: string | null } | null)?.full_name ?? null
+    }
+    bill.voided = { at: v?.voided_at ?? bill.createdAt, byName, reason: v?.void_reason ?? '' }
+  }
   return bill
 }
 

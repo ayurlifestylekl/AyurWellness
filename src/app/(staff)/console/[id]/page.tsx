@@ -12,6 +12,9 @@ import MarkContactedButton from '@/components/staff/MarkContactedButton'
 import BookingEventHistory from '@/components/staff/BookingEventHistory'
 import RefundRequestPanel from '@/components/staff/RefundRequestPanel'
 import PatientVisitHistory from '@/components/staff/PatientVisitHistory'
+import PastVisitView from '@/components/staff/PastVisitView'
+import { isPastVisit } from '@/lib/staff/visit-split'
+import { mytDayKey } from '@/lib/datetime'
 import VisitRemarks from '@/components/staff/VisitRemarks'
 import { listCaseSheets, listVisitRemarks } from '@/lib/staff/patient-files'
 import PatientRecordPanel from '@/components/staff/PatientRecordPanel'
@@ -46,6 +49,50 @@ export default async function ConsoleDetailPage({ params }: { params: { id: stri
   const caseSheets = isClinical(role) && record ? await listCaseSheets(db, record.id) : undefined
   const bills = await listBillsFor(db, { patientId: record?.id ?? null, appointmentIds: [a.id] })
   const canComplete = a.bookingKind === 'consultation' && ['scheduled', 'confirmed', 'checked_in', 'in_progress'].includes(a.status)
+
+  const actions = isGroup ? (
+      <GroupApprovalActions
+        groupId={a.groupId as string}
+        therapists={therapists}
+        members={groupMembers.map((m) => ({
+          id: m.id,
+          patientName: m.patientName,
+          patientGender: m.patientGender,
+          age: m.guestAge,
+          treatmentName: m.treatmentName,
+          requestedAt: m.requestedDatetime,
+          appointmentAt: m.appointmentDatetime,
+          genderRequirement: m.genderRequirement,
+          status: m.status,
+          assignedTherapistName: m.assignedTherapistName,
+          assignedTherapistCode: m.assignedTherapistCode,
+        }))}
+        // After deleting, go back to the patient's profile (where it was opened from), not the front desk home.
+        backHref={record ? `/console/patients/${record.id}` : '/console'}
+        canDelete
+      />
+    ) : (
+      <AppointmentActions
+        id={a.id}
+        status={a.status}
+        bookingKind={a.bookingKind}
+        therapists={therapists}
+        genderRequirement={a.genderRequirement}
+        requestedAt={a.requestedDatetime}
+        requestedAtAlt={a.requestedDatetimeAlt}
+        backHref={record ? `/console/patients/${record.id}` : '/console'}
+        canDelete
+        assignedTherapistCode={a.assignedTherapistCode}
+        assignedTherapistName={a.assignedTherapistName}
+      />
+    )
+
+  // A visit that already happened shows only what was done (notes, bill, case sheets).
+  if (isPastVisit(a, mytDayKey(new Date()))) {
+    return (
+      <PastVisitView a={a} record={record} base="/console" bills={bills} caseSheets={caseSheets} showNotes={isClinical(role)} actions={actions} />
+    )
+  }
 
   return (
     <div>
@@ -88,41 +135,7 @@ export default async function ConsoleDetailPage({ params }: { params: { id: stri
           {['pending', 'scheduled'].includes(a.status) && (
             <MarkContactedButton id={a.id} contactedAt={a.contactedAt} />
           )}
-          {isGroup ? (
-            <GroupApprovalActions
-              groupId={a.groupId as string}
-              therapists={therapists}
-              members={groupMembers.map((m) => ({
-                id: m.id,
-                patientName: m.patientName,
-                patientGender: m.patientGender,
-                age: m.guestAge,
-                treatmentName: m.treatmentName,
-                requestedAt: m.requestedDatetime,
-                appointmentAt: m.appointmentDatetime,
-                genderRequirement: m.genderRequirement,
-                status: m.status,
-                assignedTherapistName: m.assignedTherapistName,
-                assignedTherapistCode: m.assignedTherapistCode,
-              }))}
-              backHref="/console"
-              canDelete
-            />
-          ) : (
-            <AppointmentActions
-              id={a.id}
-              status={a.status}
-              bookingKind={a.bookingKind}
-              therapists={therapists}
-              genderRequirement={a.genderRequirement}
-              requestedAt={a.requestedDatetime}
-              requestedAtAlt={a.requestedDatetimeAlt}
-              backHref="/console"
-              canDelete
-              assignedTherapistCode={a.assignedTherapistCode}
-              assignedTherapistName={a.assignedTherapistName}
-            />
-          )}
+          {actions}
           {canComplete && <CompleteConsultationButton id={a.id} />}
         </div>
       </div>

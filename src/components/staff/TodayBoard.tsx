@@ -2,13 +2,15 @@ import Link from 'next/link'
 import type { StaffAppointment } from '@/types/booking'
 import StatusBadge from './StatusBadge'
 import CheckInButtons from './CheckInButtons'
+import StartBillButton from './StartBillButton'
 import { customerWaLink, customerTelLink } from '@/lib/booking/contact'
 
 function timeOf(iso: string | null) {
   return iso ? new Date(iso).toLocaleTimeString('en-MY', { timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit' }) : '—'
 }
 
-export default function TodayBoard({ appointments }: { appointments: StaffAppointment[] }) {
+export default function TodayBoard({ appointments, unbilledIds = [] }: { appointments: StaffAppointment[]; unbilledIds?: string[] }) {
+  const unbilled = new Set(unbilledIds)
   if (appointments.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-accent/30 bg-white/60 px-5 py-10 text-center font-body text-[14px] text-dark/50">
@@ -50,12 +52,19 @@ export default function TodayBoard({ appointments }: { appointments: StaffAppoin
             </div>
 
             <StatusBadge status={a.status} />
-            <CheckInButtons
-              id={a.id}
-              status={a.status}
-              bookingKind={a.bookingKind}
-              assignedTherapistCode={a.assignedTherapistCode}
-            />
+            {unbilled.has(a.id) ? (
+              <div className="flex flex-col items-end gap-1">
+                <span className="font-heading text-[10px] font-bold uppercase tracking-[0.12em] text-amber-700">Done · not paid yet</span>
+                <StartBillButton appointmentId={a.id} label="Checkout" />
+              </div>
+            ) : (
+              <CheckInButtons
+                id={a.id}
+                status={a.status}
+                bookingKind={a.bookingKind}
+                assignedTherapistCode={a.assignedTherapistCode}
+              />
+            )}
           </div>
         )
       })}

@@ -1,5 +1,14 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  experimental: {
+    // The receipt PDF reads its fonts and logo from /public on disk: ship them with that route.
+    outputFileTracingIncludes: {
+      '/console/checkout/[id]/pdf': ['./public/fonts/receipt/**', './public/awc-icon.png'],
+      '/doctor/checkout/[id]/pdf': ['./public/fonts/receipt/**', './public/awc-icon.png'],
+      '/console/patients/[id]/upcoming-pdf': ['./public/awc-icon.png'],
+      '/doctor/patients/[id]/upcoming-pdf': ['./public/awc-icon.png'],
+    },
+  },
   images: {
     // Serve image files as-is by default. Vercel's image optimiser is a paid
     // feature: on the free (Hobby) plan every /_next/image request came back

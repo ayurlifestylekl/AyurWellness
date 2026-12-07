@@ -51,7 +51,9 @@ export default function CheckoutCart({
 }) {
   const router = useRouter()
   const base = useStaffBase()
-  const [tab, setTab] = useState<Tab>('service')
+  // A customer with a package usually comes to use a session: open on Packages so it isn't charged by mistake.
+  const usingPackage = bill.items.some((i) => i.kind === 'package')
+  const [tab, setTab] = useState<Tab>(packages.length > 0 && !usingPackage ? 'package' : 'service')
   const [query, setQuery] = useState('')
   const [cat, setCat] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -132,6 +134,11 @@ export default function CheckoutCart({
       </div>
 
       {error && <p className="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 font-body text-[13px] text-red-700" role="alert">{error}</p>}
+      {packages.length > 0 && !usingPackage && (
+        <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 font-body text-[13px] text-amber-900">
+          <strong>This customer has a package</strong> ({packages.map((p) => `${p.name}: ${p.sessionCount - p.sessionsUsed} left`).join(', ')}). If today’s therapy is part of it, remove the therapy charge and tap <strong>Redeem</strong> under Packages so the session is counted.
+        </p>
+      )}
 
       {prescription && (
         <PrescriptionPanel lines={prescription.lines} sheetDate={prescription.sheetDate} doctor={prescription.doctor} disabled={pending} onAdd={addProduct} />

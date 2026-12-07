@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { currentAge } from '@/lib/staff/case-sheets'
 import { MessageCircle, Phone, CalendarPlus, Pencil, UserPlus } from 'lucide-react'
 import PatientHealthPanel from '@/components/staff/PatientHealthPanel'
-import PatientVisitHistory from '@/components/staff/PatientVisitHistory'
+import PatientVisitTables from '@/components/staff/PatientVisitTables'
 import { customerWaLink } from '@/lib/booking/contact'
 import { CLINIC_NAME } from '@/lib/clinic'
 import type { DoctorPatientView } from '@/types/booking'
@@ -144,7 +144,13 @@ export default function PatientProfile({
 
       <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
         <div className="space-y-6">
-          <PatientVisitHistory visits={visits} currentId="" patientName={name} linkBase={visitLinkBase} showClinical={showClinical} />
+          <PatientVisitTables
+            visits={visits}
+            linkBase={visitLinkBase}
+            patientName={name}
+            showClinical={showClinical}
+            pdfHref={`${visitLinkBase === '/doctor' ? '/doctor' : '/console'}/patients/${record?.id ?? patient?.id}/upcoming-pdf`}
+          />
           {(caseSheets || photos) && !record && (
             <p className="rounded-xl border border-dashed border-accent/40 bg-cream/40 px-4 py-3 font-body text-[13px] text-dark/65">
               {editHref ? (

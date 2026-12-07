@@ -156,7 +156,13 @@ function AttentionRow({ href, label, count }: { href: string; label: string; cou
 async function TabView({ db, tab }: { db: any; tab: { key: string; status?: BookingStatus | BookingStatus[]; unassignedOnly?: boolean } }) {
   if (tab.key === 'today') {
     const today = await getTodayAppointments(db)
-    return <TodayBoard appointments={today} />
+    // Finished visits whose payment isn't settled yet (not paid online, no paid bill), so none slip through.
+    const done = today.filter((a) => a.status === 'completed' && a.paymentStatus !== 'paid' && !(a.bookingKind === 'consultation' && !a.payableAmountRm)).map((a) => a.id)
+    const { data: paid } = done.length
+      ? await db.from('counter_sales').select('appointment_id').in('appointment_id', done).eq('status', 'paid')
+      : { data: [] }
+    const paidIds = new Set(((paid ?? []) as { appointment_id: string }[]).map((r) => r.appointment_id))
+    return <TodayBoard appointments={today} unbilledIds={done.filter((id) => !paidIds.has(id))} />
   }
   if (tab.key === 'refunds') {
     const exceptions = await getRefundExceptions(db)

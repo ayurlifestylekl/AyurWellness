@@ -24,6 +24,7 @@ export default function BillsList({ bills, title = 'Bills', action, base = '/con
                     <span className="font-semibold text-primary">{day(b.paidAt ?? b.createdAt)}</span>
                     <span className="ml-2 text-dark/50">{billNoText(b.billNo)}</span>
                     {b.status === 'open' && <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 font-heading text-[9.5px] font-bold uppercase tracking-wide text-amber-800">Not paid</span>}
+                    {b.status === 'void' && <span className="ml-2 rounded-full bg-red-100 px-2 py-0.5 font-heading text-[9.5px] font-bold uppercase tracking-wide text-red-700">Void</span>}
                   </span>
                   <span className="font-semibold tabular-nums">{rm(b.status === 'paid' ? b.totalRm : Math.max(0, b.items.reduce((s, i) => s + i.lineTotalRm, 0) - b.discountRm))}</span>
                 </div>

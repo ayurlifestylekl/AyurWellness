@@ -8,6 +8,8 @@ import { approveAndAssign, assignTherapist, setStatus, rejectBooking, deleteBook
 import type { Therapist } from '@/lib/staff/therapist-format'
 import { therapistLabel } from '@/lib/staff/therapist-format'
 import { fmtMY } from '@/lib/datetime'
+import { completeVisit } from '@/lib/counter/actions'
+import { useStaffBase } from '@/lib/staff/use-staff-base'
 
 interface Props {
   id: string
@@ -58,6 +60,18 @@ export default function AppointmentActions({
     start(async () => {
       const res = await fn()
       if ('error' in res) setError(res.error)
+      else router.refresh()
+    })
+  }
+
+  const base = useStaffBase()
+  // Complete opens the visit's bill, so payment (or a package session) is never missed.
+  const onComplete = () => {
+    setError(null)
+    start(async () => {
+      const res = await completeVisit(id)
+      if (!res.ok) { setError(res.error); router.refresh(); return }
+      if (res.billId) router.push(`${base}/checkout/${res.billId}`)
       else router.refresh()
     })
   }
@@ -200,7 +214,7 @@ export default function AppointmentActions({
           <div className="flex flex-wrap gap-2">
             {(status === 'confirmed' || readyToRun) && <Btn onClick={() => run(() => setStatus(id, 'checked_in'))} disabled={pending || operationalActionBlocked}>Check in</Btn>}
             {status === 'checked_in' && <Btn onClick={() => run(() => setStatus(id, 'in_progress'))} disabled={pending || operationalActionBlocked}>Start treatment</Btn>}
-            {status === 'in_progress' && <Btn onClick={() => run(() => setStatus(id, 'completed'))} disabled={pending}>Complete</Btn>}
+            {status === 'in_progress' && <Btn onClick={onComplete} disabled={pending}>Complete &amp; checkout</Btn>}
             {status !== 'in_progress' && <Btn danger onClick={() => run(() => setStatus(id, 'no_show'))} disabled={pending}>No-show</Btn>}
             <Btn danger onClick={() => run(() => setStatus(id, 'cancelled'))} disabled={pending}>Cancel</Btn>
           </div>

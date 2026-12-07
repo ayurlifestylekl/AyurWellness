@@ -6,6 +6,9 @@ import { getAppointmentDetail } from '@/lib/staff/appointments'
 import { findPatientRecordFor, getPatientRecord, normalizePhone } from '@/lib/staff/patients'
 import { SPENDABLE_KINDS, checkoutErrorMessage, isBalanceKind, isPaymentMethod, toSen } from './rules'
 import { listRedeemablePackages, sellingPrice } from './queries'
+import { setStatus } from '@/lib/staff/actions'
+import { hasElevation } from '@/lib/staff/elevation'
+import { ADMIN_REQUIRED } from '@/lib/staff/roles'
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string }
 
@@ -112,6 +115,33 @@ export async function createBill(raw: unknown): Promise<Result<{ id: string }>> 
     if (itemErr) console.error('[counter] first line:', itemErr.message)
   }
   return { ok: true, id: bill.id }
+}
+
+/**
+ * Finish a visit from the Today / waiting boards and settle it at the
+ * counter in the same step: the visit is marked complete, then its bill is
+ * opened (the therapy already on it, or an existing open bill) so payment is
+ * taken or a package session redeemed. A visit paid online, or one that
+ * already has a paid bill, needs nothing more and returns no bill.
+ */
+export async function completeVisit(appointmentId: string): Promise<Result<{ billId: string | null }>> {
+  const { db } = await requireStaff(STAFF)
+  if (!uuid.safeParse(appointmentId).success) return { ok: false, error: 'Visit not found.' }
+  const done = await setStatus(appointmentId, 'completed')
+  if ('error' in done) return { ok: false, error: done.error }
+
+  const [{ data: appt }, { data: paidBill }] = await Promise.all([
+    db.from('appointments').select('payment_status, booking_kind, payable_amount_rm').eq('id', appointmentId).maybeSingle(),
+    db.from('counter_sales').select('id').eq('appointment_id', appointmentId).eq('status', 'paid').limit(1).maybeSingle(),
+  ])
+  if (appt?.payment_status === 'paid' || paidBill) return { ok: true, billId: null }
+  // A free consultation has nothing to charge; medicines are billed from the consultation itself.
+  if (appt?.booking_kind === 'consultation' && !Number(appt.payable_amount_rm)) return { ok: true, billId: null }
+
+  const bill = await createBill({ appointmentId })
+  // The visit is complete either way; if the bill could not be opened, say so rather than lose it.
+  if (!bill.ok) return { ok: false, error: `Visit completed, but the bill could not be opened: ${bill.error} Open Checkout to bill it.` }
+  return { ok: true, billId: bill.id }
 }
 
 const AddItem = z.discriminatedUnion('kind', [
@@ -352,6 +382,33 @@ export async function signBill(billId: string, raw: unknown): Promise<Result> {
   if (error) {
     if (/signature_png|signed_/.test(error.message)) return { ok: false, error: 'Signing needs a one-time database update. Please ask your developer to run it.' }
     return fail('sign', error, 'Could not save the signature. Please try again.')
+  }
+  return { ok: true }
+}
+
+const VOID_ERRORS: [RegExp, string][] = [
+  [/void_reason_required/, 'Write why the bill is being voided.'],
+  [/void_not_paid/, 'Only a paid bill can be voided. An unpaid bill can simply be deleted.'],
+  [/void_package_used/, 'A package sold on this bill has already been used, so the bill can’t be voided. Ask the admin to sort it out by hand.'],
+  [/void_balance_spent:(\w+)/, 'The customer has already used the balance this bill added (or paid off what it left owing), so it can’t be voided.'],
+  [/void_counter_sale|function .* does not exist|voided_at/, 'Voiding isn’t set up yet. Please ask your developer to run the void bills update.'],
+]
+
+/**
+ * Void a paid bill (admin, or anyone after typing an admin password). The
+ * bill stays on record marked VOID with the reason; stock, package sessions
+ * and balances are put back, and it drops out of the takings.
+ */
+export async function voidBill(billId: string, reason: string): Promise<Result> {
+  const { db, role, userId } = await requireStaff(STAFF)
+  if (role !== 'admin' && !(await hasElevation(userId))) return { ok: false, error: ADMIN_REQUIRED }
+  if (!uuid.safeParse(billId).success) return { ok: false, error: 'Bill not found.' }
+  const why = reason.trim().slice(0, 300)
+  if (why.length < 3) return { ok: false, error: 'Write why the bill is being voided.' }
+  const { error } = await db.rpc('void_counter_sale', { p_sale_id: billId, p_staff_id: userId, p_reason: why })
+  if (error) {
+    console.error('[counter] void:', error.message)
+    return { ok: false, error: VOID_ERRORS.find(([re]) => re.test(error.message))?.[1] ?? 'The bill could not be voided. Please try again.' }
   }
   return { ok: true }
 }

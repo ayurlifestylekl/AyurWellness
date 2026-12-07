@@ -11,6 +11,7 @@ import {
   updateVaidyaName,
   toggleVaidyaActive,
   toggleVaidyaPublicFacing,
+  deleteStaffMember,
 } from '@/lib/staff/roster-actions'
 
 interface Props {
@@ -115,6 +116,16 @@ export default function RosterManager({ therapists, vaidyas }: Props) {
     start(async () => {
       await toggleVaidyaActive(code, active)
       router.refresh()
+    })
+  }
+
+  const handleDelete = (kind: 'therapist' | 'vaidya', code: string, name: string) => {
+    if (!window.confirm(`Delete ${name} (${code}) from the roster?\n\nPast visits keep their name. This cannot be undone.`)) return
+    setError(null)
+    start(async () => {
+      const res = await deleteStaffMember(kind, code)
+      if ('error' in res) setError(res.error)
+      else router.refresh()
     })
   }
 
@@ -269,6 +280,13 @@ export default function RosterManager({ therapists, vaidyas }: Props) {
                       >
                         {t.active === false ? 'Activate' : 'Deactivate'}
                       </button>
+                      <button
+                        onClick={() => handleDelete('therapist', t.code, t.name)}
+                        className="ml-4 font-body text-[12px] text-red-700 hover:underline"
+                        disabled={pending}
+                      >
+                        Delete
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -395,6 +413,13 @@ export default function RosterManager({ therapists, vaidyas }: Props) {
                         disabled={pending}
                       >
                         {v.active === false ? 'Activate' : 'Deactivate'}
+                      </button>
+                      <button
+                        onClick={() => handleDelete('vaidya', v.code, v.name)}
+                        className="ml-4 font-body text-[12px] text-red-700 hover:underline"
+                        disabled={pending}
+                      >
+                        Delete
                       </button>
                     </td>
                   </tr>
